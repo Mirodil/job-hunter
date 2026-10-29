@@ -42,7 +42,6 @@ crewai = [
 langgraph = [
     "langchain-openai",
     "langgraph",
-    "langgraph-checkpoint-sqlite",
 ]
 strands = [
     "strands-agents",

@@ -20,11 +20,6 @@ data/jobs/*
 # Generated evaluation and local state
 evaluation/results/*
 !evaluation/results/.gitkeep
-*.db
-*.db-shm
-*.db-wal
-*.sqlite
-*.sqlite3
 storage/indexes/
 
 # Build and editor output

@@ -23,6 +23,31 @@ uv sync --group strands
 Copy `.env.example` to `.env` when local model configuration is added. Real
 resume, profile, and job files belong under `data/` and are ignored by Git.
 
+## Local application data
+
+The application uses private local files as the shared input set for framework
+runs and comparisons:
+
+```text
+data/
+├── resume/
+│   └── <resume>.md
+├── profile/
+│   └── <optional-linkedin-profile>.md
+└── jobs/
+    ├── 1.md
+    ├── 2.md
+    └── ...
+```
+
+Use one job description per Markdown file. Resume and optional profile files
+may contain normal Markdown headings and free-form text. Keep source content
+unchanged so every framework receives the same inputs.
+
+Everything inside these directories is ignored except `.gitkeep`. Do not force
+add private files to version control. Unit tests do not read or depend on these
+files.
+
 ## Development checks
 
 ```shell
