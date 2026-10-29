@@ -69,4 +69,5 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 [tool.mypy]
 python_version = "3.12"
 strict = true
-files = ["cli.py", "tests"]
+explicit_package_bases = true
+files = ["cli.py", "core", "tests"]
