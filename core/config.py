@@ -1,6 +1,7 @@
 """Environment-backed application settings."""
 
 from functools import cached_property, lru_cache
+from pathlib import Path
 
 from pydantic import AnyHttpUrl, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -29,6 +30,8 @@ class Settings(BaseSettings):
         default="ggml-org/bge-small-en-v1.5-Q8_0-GGUF:Q8_0",
         min_length=1,
     )
+    data_dir: Path = Path("data")
+    results_dir: Path = Path("evaluation/results")
 
     @cached_property
     def server_base_url(self) -> str:

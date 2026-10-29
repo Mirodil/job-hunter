@@ -5,13 +5,20 @@ from rich.console import Console
 from rich.table import Table
 
 from core.config import get_settings
+from storage.artifacts import write_json_artifact
 from tools.doctor import run_doctor
+from tools.job_search import find_job, load_job_documents
+from tools.profile import load_profile_documents
 
 app = typer.Typer(
     name="job-hunter",
     help="Run the local AI job-search assistant.",
     no_args_is_help=True,
 )
+profile_app = typer.Typer(help="Load local resume and profile documents.")
+jobs_app = typer.Typer(help="Load and inspect saved job descriptions.")
+app.add_typer(profile_app, name="profile")
+app.add_typer(jobs_app, name="jobs")
 console = Console()
 
 
@@ -42,6 +49,78 @@ def doctor() -> None:
     console.print(table)
     if not report.passed:
         raise typer.Exit(code=1)
+
+
+@profile_app.command("ingest")
+def profile_ingest() -> None:
+    """Scan candidate documents and write a private input manifest."""
+    settings = get_settings()
+    result = load_profile_documents(settings.data_dir)
+    output = settings.results_dir / "inputs/profile_manifest.json"
+    write_json_artifact(
+        output,
+        {
+            "documents": [
+                document.model_dump(exclude={"content"}) for document in result.documents
+            ],
+            "issues": [issue.model_dump() for issue in result.issues],
+        },
+    )
+    console.print(
+        f"Loaded {len(result.documents)} candidate document(s); "
+        f"{len(result.issues)} issue(s). Manifest: {output}"
+    )
+    if not result.documents:
+        raise typer.Exit(code=1)
+
+
+@jobs_app.command("ingest")
+def jobs_ingest() -> None:
+    """Scan, deduplicate, and record saved job descriptions."""
+    settings = get_settings()
+    result = load_job_documents(settings.data_dir / "jobs")
+    output = settings.results_dir / "inputs/jobs_manifest.json"
+    write_json_artifact(
+        output,
+        {
+            "jobs": [job.model_dump(exclude={"content"}) for job in result.jobs],
+            "duplicates": result.duplicates,
+            "issues": [issue.model_dump() for issue in result.issues],
+        },
+    )
+    console.print(
+        f"Loaded {len(result.jobs)} unique job(s); {len(result.duplicates)} duplicate(s); "
+        f"{len(result.issues)} issue(s). Manifest: {output}"
+    )
+    if not result.jobs:
+        raise typer.Exit(code=1)
+
+
+@jobs_app.command("list")
+def jobs_list() -> None:
+    """List saved jobs without invoking an LLM."""
+    settings = get_settings()
+    result = load_job_documents(settings.data_dir / "jobs")
+    table = Table(title="Saved jobs")
+    table.add_column("ID")
+    table.add_column("Source")
+    table.add_column("Title")
+    table.add_column("Location")
+    for job in result.jobs:
+        table.add_row(job.job_id, job.source, job.title_hint, job.location_hint or "")
+    console.print(table)
+
+
+@jobs_app.command("show")
+def jobs_show(identifier: str = typer.Argument(help="Filename, stem, or job ID")) -> None:
+    """Print one saved job description."""
+    settings = get_settings()
+    result = load_job_documents(settings.data_dir / "jobs")
+    job = find_job(result, identifier)
+    if job is None:
+        console.print(f"[red]No unique job matches {identifier!r}.[/red]")
+        raise typer.Exit(code=1)
+    typer.echo(job.content)
 
 
 if __name__ == "__main__":

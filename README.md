@@ -57,6 +57,18 @@ Everything inside these directories is ignored except `.gitkeep`. Do not force
 add private files to version control. Unit tests do not read or depend on these
 files.
 
+Scan and inspect the local inputs without calling an LLM:
+
+```shell
+uv run job-hunter profile ingest
+uv run job-hunter jobs ingest
+uv run job-hunter jobs list
+uv run job-hunter jobs show 1
+```
+
+The ingest commands write content-free manifests under
+`evaluation/results/inputs/`. Full document text remains in `data/`.
+
 ## Development checks
 
 ```shell
