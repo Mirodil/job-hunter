@@ -1,0 +1,73 @@
+[build-system]
+requires = ["setuptools>=75"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "local-ai-job-hunter"
+version = "0.1.0"
+description = "A local AI job-search assistant and agent-framework comparison."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "httpx",
+    "openai",
+    "pydantic>=2",
+    "pydantic-settings",
+    "pypdf",
+    "rich",
+    "typer",
+]
+
+[project.scripts]
+job-hunter = "cli:app"
+
+[dependency-groups]
+dev = [
+    "mypy",
+    "pytest",
+    "ruff",
+]
+langchain = [
+    "langchain",
+    "langchain-openai",
+]
+llamaindex = [
+    "llama-index-core",
+    "llama-index-embeddings-huggingface",
+    "llama-index-llms-openai-like",
+]
+crewai = [
+    "crewai",
+]
+langgraph = [
+    "langchain-openai",
+    "langgraph",
+    "langgraph-checkpoint-sqlite",
+]
+strands = [
+    "strands-agents",
+]
+
+[tool.setuptools]
+py-modules = ["cli"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "evaluation*", "frameworks*", "storage*", "tools*"]
+namespaces = true
+
+[tool.pytest.ini_options]
+addopts = "-ra"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["cli.py", "tests"]

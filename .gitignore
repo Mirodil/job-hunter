@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
+
+# Local configuration
+.env
+
+# Private candidate and job data
+data/resume/*
+!data/resume/.gitkeep
+data/profile/*
+!data/profile/.gitkeep
+data/jobs/*
+!data/jobs/.gitkeep
+
+# Generated evaluation and local state
+evaluation/results/*
+!evaluation/results/.gitkeep
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+storage/indexes/
+
+# Build and editor output
+build/
+dist/
+*.egg-info/
+.DS_Store
+.idea/
+.vscode/
