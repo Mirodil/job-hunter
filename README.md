@@ -23,6 +23,15 @@ uv sync --group strands
 Copy `.env.example` to `.env` when local model configuration is added. Real
 resume, profile, and job files belong under `data/` and are ignored by Git.
 
+Verify the configured llama.cpp server before running a framework:
+
+```shell
+uv run job-hunter doctor
+```
+
+The command checks server health, model visibility, chat completions,
+schema-constrained JSON, and required tool calling.
+
 ## Local application data
 
 The application uses private local files as the shared input set for framework
