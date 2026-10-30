@@ -24,8 +24,10 @@ class Settings(BaseSettings):
     llama_cpp_api_key: str = "local"
     llm_temperature: float = Field(default=0, ge=0, le=2)
     llm_seed: int = 42
+    llm_enable_thinking: bool = False
     llm_max_tokens: int = Field(default=4096, gt=0)
     llm_timeout_seconds: float = Field(default=120, gt=0)
+    llm_max_retries: int = Field(default=2, ge=0)
     embedding_model: str = Field(
         default="ggml-org/bge-small-en-v1.5-Q8_0-GGUF:Q8_0",
         min_length=1,

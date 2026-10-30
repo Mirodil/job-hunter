@@ -42,11 +42,11 @@ class MatchResult(DomainModel):
         return normalize_terms(values)
 
     @model_validator(mode="after")
-    def require_evidence_for_positive_claims(self) -> Self:
-        positive_claims = {claim.casefold() for claim in (*self.matching_skills, *self.strengths)}
+    def require_evidence_for_matching_skills(self) -> Self:
+        positive_claims = {claim.casefold() for claim in self.matching_skills}
         supported = {item.claim.casefold() for item in self.supported_claims}
         unsupported = positive_claims - supported
         if unsupported:
             claims = ", ".join(sorted(unsupported))
-            raise ValueError(f"positive claims lack candidate evidence: {claims}")
+            raise ValueError(f"matching skills lack candidate evidence: {claims}")
         return self

@@ -74,7 +74,7 @@ def test_match_result_accepts_evidence_backed_claims() -> None:
 
 
 def test_match_result_rejects_unsupported_positive_claims() -> None:
-    with pytest.raises(ValidationError, match="positive claims lack candidate evidence"):
+    with pytest.raises(ValidationError, match="matching skills lack candidate evidence"):
         MatchResult(
             score=80,
             matching_skills=["Go"],

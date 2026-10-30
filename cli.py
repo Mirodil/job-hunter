@@ -1,10 +1,13 @@
 """Command-line entry point for the local AI job hunter."""
 
+from typing import Annotated
+
 import typer
 from rich.console import Console
 from rich.table import Table
 
 from core.config import get_settings
+from evaluation.baseline import BaselineError, run_baseline
 from storage.artifacts import write_json_artifact
 from tools.doctor import run_doctor
 from tools.job_search import find_job, load_job_documents
@@ -17,8 +20,10 @@ app = typer.Typer(
 )
 profile_app = typer.Typer(help="Load local resume and profile documents.")
 jobs_app = typer.Typer(help="Load and inspect saved job descriptions.")
+baseline_app = typer.Typer(help="Run the direct llama.cpp comparison baseline.")
 app.add_typer(profile_app, name="profile")
 app.add_typer(jobs_app, name="jobs")
+app.add_typer(baseline_app, name="baseline")
 console = Console()
 
 
@@ -121,6 +126,32 @@ def jobs_show(identifier: str = typer.Argument(help="Filename, stem, or job ID")
         console.print(f"[red]No unique job matches {identifier!r}.[/red]")
         raise typer.Exit(code=1)
     typer.echo(job.content)
+
+
+@baseline_app.command("run")
+def baseline_run(
+    limit: Annotated[
+        int | None,
+        typer.Option(min=1, help="Process only the first N jobs."),
+    ] = None,
+) -> None:
+    """Generate candidate, job-analysis, and match outputs without a framework."""
+    try:
+        summary = run_baseline(
+            get_settings(),
+            limit=limit,
+            progress=lambda message: console.print(message),
+        )
+    except (BaselineError, ValueError) as error:
+        console.print(f"[red]Baseline failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(
+        f"Completed {summary.completed_jobs} job(s); "
+        f"{summary.failed_jobs} failed. Results: {summary.run_dir}"
+    )
+    if summary.failed_jobs:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":

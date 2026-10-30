@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable
-from typing import cast
+from typing import Literal, cast
 
 import httpx
 from pydantic import BaseModel
@@ -13,7 +13,7 @@ from core.config import Settings
 class StructuredProbe(BaseModel):
     """Schema requested from llama.cpp during the structured-output check."""
 
-    status: str
+    status: Literal["ok"]
 
 
 class CapabilityCheck(BaseModel):
@@ -105,6 +105,7 @@ def run_doctor(
                 "temperature": settings.llm_temperature,
                 "seed": settings.llm_seed,
                 "max_tokens": min(settings.llm_max_tokens, 256),
+                "chat_template_kwargs": {"enable_thinking": settings.llm_enable_thinking},
             }
             if extra:
                 body.update(extra)
@@ -129,16 +130,18 @@ def run_doctor(
                     ],
                     "response_format": {
                         "type": "json_schema",
-                        "schema": StructuredProbe.model_json_schema(),
+                        "json_schema": {
+                            "name": "structured_probe",
+                            "strict": True,
+                            "schema": StructuredProbe.model_json_schema(),
+                        },
                     },
                 }
             )
             content = message.get("content")
             if not isinstance(content, str):
                 raise ValueError("structured response does not contain text content")
-            result = StructuredProbe.model_validate_json(content)
-            if result.status.casefold() != "ok":
-                raise ValueError(f"unexpected structured status: {result.status}")
+            StructuredProbe.model_validate_json(content)
             return "schema-constrained JSON works"
 
         def check_tool_calling() -> str:

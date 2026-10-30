@@ -69,6 +69,19 @@ uv run job-hunter jobs show 1
 The ingest commands write content-free manifests under
 `evaluation/results/inputs/`. Full document text remains in `data/`.
 
+Run the direct llama.cpp baseline before adding framework integrations:
+
+```shell
+# Smoke-test the complete workflow on one job
+uv run job-hunter baseline run --limit 1
+
+# Process every saved job
+uv run job-hunter baseline run
+```
+
+Each run writes validated models and raw llama.cpp responses to a new,
+timestamped directory under `evaluation/results/baseline/`.
+
 ## Development checks
 
 ```shell
