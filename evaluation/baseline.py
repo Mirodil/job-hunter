@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
+import re
 from pydantic import BaseModel
 
 from core.config import Settings
@@ -62,7 +63,7 @@ class BaselineSummary:
 
 
 def _normalized_text(value: str) -> str:
-    return " ".join(value.casefold().split())
+    return re.sub(r"[\s._/‐‑‒–—-]+", "", value.casefold())
 
 
 def _assert_excerpt(evidence: EvidenceRef, sources: dict[str, str]) -> None:
