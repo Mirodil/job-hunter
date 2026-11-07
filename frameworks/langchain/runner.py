@@ -15,7 +15,7 @@ from core.prompts.job_analysis import SYSTEM_PROMPT as JOB_ANALYSIS_SYSTEM_PROMP
 from core.prompts.job_analysis import job_analysis_prompt
 from core.prompts.matching import SYSTEM_PROMPT as MATCHING_SYSTEM_PROMPT
 from core.prompts.matching import matching_prompt
-from evaluation.baseline import validate_candidate_grounding, validate_job_grounding
+from evaluation.baseline import validate_candidate_grounding, validate_job_grounding, validate_match_grounding
 from tools.job_search import JobDocument
 from tools.profile import ProfileDocument
 
@@ -132,3 +132,28 @@ def create_matching_chain(llm: ChatOpenAI) -> Runnable:
     matching_chain = prompt | structured_llm
 
     return matching_chain
+
+
+def extract_matching(llm: ChatOpenAI, candidate: CandidateProfile, analysis: JobAnalysis) -> tuple[MatchResult, BaseMessage]:
+    """Extract matching result between candidate and job using the LangChain chain."""
+    chain = create_matching_chain(llm)
+    result = chain.invoke(
+        {
+            "matching_data": matching_prompt(
+                candidate, 
+                analysis,
+            )
+        }
+    )
+
+    if result["parsing_error"] is not None:
+        raise ValueError("Matching output could not be parsed") from result["parsing_error"]
+
+    match_result = result["parsed"]
+    if not isinstance(match_result, MatchResult):
+        raise TypeError("LangChain did not return MatchResult")
+
+    validate_match_grounding(match_result, candidate, analysis)
+
+    return match_result, result["raw"]
+
