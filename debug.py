@@ -31,13 +31,47 @@
 # print("Metadata:", raw.response_metadata)
 
 
+# # 5. Test Implement matching
+# from core.config import get_settings
+# from frameworks.langchain.runner import (
+#     create_chat_model, 
+#     extract_candidate,
+#     extract_job_analysis,
+#     extract_matching,    
+# )
+# from tools.job_search import load_job_documents
+# from tools.profile import load_profile_documents
+
+# settings = get_settings()
+# documents = load_profile_documents(settings.data_dir).documents
+# jobs = load_job_documents(settings.data_dir / "jobs").jobs
+
+# llm = create_chat_model(settings)
+
+# print("Extracting candidate...")
+# candidate, _ = extract_candidate(
+#     llm, 
+#     documents, 
+#     max_retries=settings.llm_max_retries,
+# )
+
+# print("Extracting job analysis...")
+# analysis, _ = extract_job_analysis(llm, jobs[0])
+
+# print("Extracting matching...")
+# matching, raw = extract_matching(llm, candidate, analysis)
+
+# print(matching.model_dump_json(indent=2))
+# print("Usage:", raw.usage_metadata)
+# print("Metadata:", raw.response_metadata)
+
+
 # 5. Test Implement matching
 from core.config import get_settings
 from frameworks.langchain.runner import (
     create_chat_model, 
     extract_candidate,
-    extract_job_analysis,
-    extract_matching,    
+    run_job,
 )
 from tools.job_search import load_job_documents
 from tools.profile import load_profile_documents
@@ -55,12 +89,6 @@ candidate, _ = extract_candidate(
     max_retries=settings.llm_max_retries,
 )
 
-print("Extracting job analysis...")
-analysis, _ = extract_job_analysis(llm, jobs[0])
-
-print("Extracting matching...")
-matching, raw = extract_matching(llm, candidate, analysis)
-
-print(matching.model_dump_json(indent=2))
-print("Usage:", raw.usage_metadata)
-print("Metadata:", raw.response_metadata)
+for job in jobs:
+    analysis, matching = run_job(llm, candidate, job)
+    print(matching.model_dump_json(indent=2))

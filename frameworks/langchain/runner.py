@@ -157,3 +157,12 @@ def extract_matching(llm: ChatOpenAI, candidate: CandidateProfile, analysis: Job
 
     return match_result, result["raw"]
 
+def run_job(
+        llm: ChatOpenAI,
+        candidate: CandidateProfile,
+        job: JobDocument
+) -> tuple[JobAnalysis, MatchResult]:
+    analysis, _ = extract_job_analysis(llm, job)
+    matching, _ = extract_matching(llm, candidate, analysis)
+    
+    return analysis, matching
