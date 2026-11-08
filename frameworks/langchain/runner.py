@@ -15,7 +15,11 @@ from core.prompts.job_analysis import SYSTEM_PROMPT as JOB_ANALYSIS_SYSTEM_PROMP
 from core.prompts.job_analysis import job_analysis_prompt
 from core.prompts.matching import SYSTEM_PROMPT as MATCHING_SYSTEM_PROMPT
 from core.prompts.matching import matching_prompt
-from evaluation.baseline import validate_candidate_grounding, validate_job_grounding, validate_match_grounding
+from evaluation.baseline import (
+    validate_candidate_grounding,
+    validate_job_grounding,
+    validate_match_grounding,
+)
 from tools.job_search import JobDocument
 from tools.profile import ProfileDocument
 
@@ -102,21 +106,43 @@ def create_job_chain(llm: ChatOpenAI) -> Runnable:
     return job_chain
 
 
-def extract_job_analysis(llm: ChatOpenAI, document: JobDocument) -> tuple[JobAnalysis, BaseMessage]:
+def extract_job_analysis(
+    llm: ChatOpenAI, document: JobDocument, *, max_retries: int = 2
+) -> tuple[JobAnalysis, BaseMessage]:
     """Extract job analysis from job data using the LangChain chain."""
     chain = create_job_chain(llm)
-    result = chain.invoke({"job_data": job_analysis_prompt(document)})
+    correction: str | None = None
+    last_error: Exception | None = None
 
-    if result["parsing_error"] is not None:
-        raise ValueError("Job analysis output could not be parsed") from result["parsing_error"]
+    for _ in range(max_retries + 1):
+        result = chain.invoke(
+            {
+                "job_data": job_analysis_prompt(
+                    document,
+                    correction=correction,
+                )
+            }
+        )
 
-    analysis = result["parsed"]
-    if not isinstance(analysis, JobAnalysis):
-        raise TypeError("LangChain did not return JobAnalysis")
+        try:
+            if result["parsing_error"] is not None:
+                raise ValueError("Job analysis output could not be parsed") from result[
+                    "parsing_error"
+                ]
 
-    validate_job_grounding(analysis, document)
+            analysis = result["parsed"]
+            if not isinstance(analysis, JobAnalysis):
+                raise TypeError("LangChain did not return JobAnalysis")
 
-    return analysis, result["raw"]
+            validate_job_grounding(analysis, document)
+
+            return analysis, result["raw"]
+
+        except (TypeError, ValueError) as error:
+            last_error = error
+            correction = str(error)
+
+    raise ValueError(f"Job analysis failed after {max_retries + 1} attempts") from last_error
 
 
 def create_matching_chain(llm: ChatOpenAI) -> Runnable:
@@ -134,35 +160,47 @@ def create_matching_chain(llm: ChatOpenAI) -> Runnable:
     return matching_chain
 
 
-def extract_matching(llm: ChatOpenAI, candidate: CandidateProfile, analysis: JobAnalysis) -> tuple[MatchResult, BaseMessage]:
+def extract_matching(
+    llm: ChatOpenAI, candidate: CandidateProfile, analysis: JobAnalysis, *, max_retries: int = 2
+) -> tuple[MatchResult, BaseMessage]:
     """Extract matching result between candidate and job using the LangChain chain."""
     chain = create_matching_chain(llm)
-    result = chain.invoke(
-        {
-            "matching_data": matching_prompt(
-                candidate, 
-                analysis,
-            )
-        }
-    )
+    correction: str | None = None
+    last_error: Exception | None = None
 
-    if result["parsing_error"] is not None:
-        raise ValueError("Matching output could not be parsed") from result["parsing_error"]
+    for _ in range(max_retries + 1):
+        result = chain.invoke(
+            {
+                "matching_data": matching_prompt(
+                    candidate,
+                    analysis,
+                    correction=correction,
+                )
+            }
+        )
 
-    match_result = result["parsed"]
-    if not isinstance(match_result, MatchResult):
-        raise TypeError("LangChain did not return MatchResult")
+        try:
+            if result["parsing_error"] is not None:
+                raise ValueError("Matching output could not be parsed") from result["parsing_error"]
 
-    validate_match_grounding(match_result, candidate, analysis)
+            match_result = result["parsed"]
+            if not isinstance(match_result, MatchResult):
+                raise TypeError("LangChain did not return MatchResult")
 
-    return match_result, result["raw"]
+            validate_match_grounding(match_result, candidate, analysis)
+
+            return match_result, result["raw"]
+        except (ValueError, TypeError) as error:
+            last_error = error
+            correction = str(error)
+
+    raise ValueError(f"Matching failed after {max_retries + 1} attempts") from last_error
+
 
 def run_job(
-        llm: ChatOpenAI,
-        candidate: CandidateProfile,
-        job: JobDocument
+    llm: ChatOpenAI, candidate: CandidateProfile, job: JobDocument, max_retries: int = 2
 ) -> tuple[JobAnalysis, MatchResult]:
-    analysis, _ = extract_job_analysis(llm, job)
-    matching, _ = extract_matching(llm, candidate, analysis)
-    
+    analysis, _ = extract_job_analysis(llm, job, max_retries=max_retries)
+    matching, _ = extract_matching(llm, candidate, analysis, max_retries=max_retries)
+
     return analysis, matching
