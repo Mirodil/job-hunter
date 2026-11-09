@@ -21,9 +21,11 @@ app = typer.Typer(
 profile_app = typer.Typer(help="Load local resume and profile documents.")
 jobs_app = typer.Typer(help="Load and inspect saved job descriptions.")
 baseline_app = typer.Typer(help="Run the direct llama.cpp comparison baseline.")
+langchain_app = typer.Typer(help="Run the LangChain implementation and experiments.")
 app.add_typer(profile_app, name="profile")
 app.add_typer(jobs_app, name="jobs")
 app.add_typer(baseline_app, name="baseline")
+app.add_typer(langchain_app, name="langchain")
 console = Console()
 
 
@@ -152,6 +154,72 @@ def baseline_run(
     )
     if summary.failed_jobs:
         raise typer.Exit(code=1)
+
+
+@langchain_app.command("run")
+def langchain_run(
+    limit: Annotated[
+        int | None,
+        typer.Option(min=1, help="Process only the first N jobs."),
+    ] = None,
+) -> None:
+    """Run the deterministic LangChain workflow over saved jobs."""
+    from importlib import import_module
+
+    run_langchain_batch = import_module("frameworks.langchain.batch").run_langchain_batch
+
+    try:
+        summary = run_langchain_batch(
+            get_settings(),
+            limit=limit,
+            progress=lambda message: console.print(message),
+        )
+    except Exception as error:
+        console.print(f"[red]LangChain run failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(
+        f"Completed {summary.completed_jobs} job(s); "
+        f"{summary.failed_jobs} failed. Results: {summary.run_dir}"
+    )
+    if summary.failed_jobs:
+        raise typer.Exit(code=1)
+
+
+@langchain_app.command("agent")
+def langchain_agent(
+    question: Annotated[
+        str | None,
+        typer.Argument(help="Question about locally saved jobs."),
+    ] = None,
+) -> None:
+    """Ask the experimental LangChain tool-using agent about saved jobs."""
+    from importlib import import_module
+
+    agent_module = import_module("frameworks.langchain.agent")
+    runner_module = import_module("frameworks.langchain.runner")
+
+    settings = get_settings()
+    prompt = question or typer.prompt("Question")
+    agent = agent_module.create_job_agent(
+        runner_module.create_chat_model(settings),
+        settings,
+    )
+
+    try:
+        result = agent.invoke(
+            {"messages": [{"role": "user", "content": prompt}]},
+            config={"recursion_limit": 6},
+        )
+    except Exception as error:
+        console.print(f"[red]LangChain agent failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    messages = result.get("messages", [])
+    if not messages:
+        console.print("[red]LangChain agent returned no messages.[/red]")
+        raise typer.Exit(code=1)
+    console.print(messages[-1].content)
 
 
 if __name__ == "__main__":
