@@ -66,29 +66,55 @@
 # print("Metadata:", raw.response_metadata)
 
 
-# 5. Test Implement matching
+# # 5. Test Implement matching
+# from core.config import get_settings
+# from frameworks.langchain.runner import (
+#     create_chat_model, 
+#     extract_candidate,
+#     run_job,
+# )
+# from tools.job_search import load_job_documents
+# from tools.profile import load_profile_documents
+
+# settings = get_settings()
+# documents = load_profile_documents(settings.data_dir).documents
+# jobs = load_job_documents(settings.data_dir / "jobs").jobs
+
+# llm = create_chat_model(settings)
+
+# print("Extracting candidate...")
+# candidate, _ = extract_candidate(
+#     llm, 
+#     documents, 
+#     max_retries=settings.llm_max_retries,
+# )
+
+# for job in jobs:
+#     analysis, matching = run_job(llm, candidate, job)
+#     print(matching.model_dump_json(indent=2))
+
+# 8. Add a LangChain tool experiment
 from core.config import get_settings
-from frameworks.langchain.runner import (
-    create_chat_model, 
-    extract_candidate,
-    run_job,
-)
-from tools.job_search import load_job_documents
-from tools.profile import load_profile_documents
+from frameworks.langchain.agent import create_job_agent
+from frameworks.langchain.runner import create_chat_model
 
 settings = get_settings()
-documents = load_profile_documents(settings.data_dir).documents
-jobs = load_job_documents(settings.data_dir / "jobs").jobs
-
 llm = create_chat_model(settings)
+agent = create_job_agent(llm, settings)
 
-print("Extracting candidate...")
-candidate, _ = extract_candidate(
-    llm, 
-    documents, 
-    max_retries=settings.llm_max_retries,
+result = agent.invoke(
+    {
+        "messages": [
+            {
+                "role": "user",
+                "content": (
+                    "Find saved jobs mentioning TypeScript "
+                    "and summarize the best three."
+                ),
+            },
+        ]
+    },
+    config={"recursion_limit": 6},
 )
 
-for job in jobs:
-    analysis, matching = run_job(llm, candidate, job)
-    print(matching.model_dump_json(indent=2))
+print(result["messages"][-1].content)
