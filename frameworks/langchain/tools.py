@@ -15,13 +15,12 @@ def create_job_search_tool(settings: Settings) -> BaseTool:
     @tool
     def search_saved_jobs(query: str) -> str:
         """Search saved job documents based on the query."""
-        jobs = load_job_documents(settings.data_dir/"jobs").jobs
+        jobs = load_job_documents(settings.data_dir / "jobs").jobs
 
         normalized_query = query.casefold()
         matches = []
 
         for job in jobs:
-
             searchable_text = "\n".join(
                 [
                     job.title_hint,

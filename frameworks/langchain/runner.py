@@ -1,5 +1,7 @@
 """LangChain implementation for the job-search workflow."""
 
+from dataclasses import dataclass
+
 from langchain_core.messages import BaseMessage
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import Runnable
@@ -22,6 +24,14 @@ from evaluation.baseline import (
 )
 from tools.job_search import JobDocument
 from tools.profile import ProfileDocument
+
+
+@dataclass(frozen=True)
+class JobRunResult:
+    analysis: JobAnalysis
+    matching: MatchResult
+    analysis_raw: BaseMessage
+    matching_raw: BaseMessage
 
 
 def create_chat_model(settings: Settings) -> ChatOpenAI:
@@ -198,9 +208,17 @@ def extract_matching(
 
 
 def run_job(
-    llm: ChatOpenAI, candidate: CandidateProfile, job: JobDocument, max_retries: int = 2
-) -> tuple[JobAnalysis, MatchResult]:
-    analysis, _ = extract_job_analysis(llm, job, max_retries=max_retries)
-    matching, _ = extract_matching(llm, candidate, analysis, max_retries=max_retries)
+    llm: ChatOpenAI,
+    candidate: CandidateProfile,
+    job: JobDocument,
+    max_retries: int = 2,
+) -> JobRunResult:
+    analysis, analysis_raw = extract_job_analysis(llm, job, max_retries=max_retries)
+    matching, matching_raw = extract_matching(llm, candidate, analysis, max_retries=max_retries)
 
-    return analysis, matching
+    return JobRunResult(
+        analysis=analysis,
+        matching=matching,
+        analysis_raw=analysis_raw,
+        matching_raw=matching_raw,
+    )

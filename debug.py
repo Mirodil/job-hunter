@@ -93,28 +93,40 @@
 #     analysis, matching = run_job(llm, candidate, job)
 #     print(matching.model_dump_json(indent=2))
 
-# 8. Add a LangChain tool experiment
+# # 8. Add a LangChain tool experiment
+# from core.config import get_settings
+# from frameworks.langchain.agent import create_job_agent
+# from frameworks.langchain.runner import create_chat_model
+
+# settings = get_settings()
+# llm = create_chat_model(settings)
+# agent = create_job_agent(llm, settings)
+
+# result = agent.invoke(
+#     {
+#         "messages": [
+#             {
+#                 "role": "user",
+#                 "content": (
+#                     "Find saved jobs mentioning TypeScript "
+#                     "and summarize the best three."
+#                 ),
+#             },
+#         ]
+#     },
+#     config={"recursion_limit": 6},
+# )
+
+# print(result["messages"][-1].content)
+
+# 9. Add batch processing and artifacts
 from core.config import get_settings
-from frameworks.langchain.agent import create_job_agent
-from frameworks.langchain.runner import create_chat_model
+from frameworks.langchain.batch import run_langchain_batch
 
-settings = get_settings()
-llm = create_chat_model(settings)
-agent = create_job_agent(llm, settings)
-
-result = agent.invoke(
-    {
-        "messages": [
-            {
-                "role": "user",
-                "content": (
-                    "Find saved jobs mentioning TypeScript "
-                    "and summarize the best three."
-                ),
-            },
-        ]
-    },
-    config={"recursion_limit": 6},
+summary = run_langchain_batch(
+    get_settings(),
+    limit=1,
+    progress=print,
 )
 
-print(result["messages"][-1].content)
+print(summary)
