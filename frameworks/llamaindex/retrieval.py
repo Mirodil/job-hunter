@@ -19,6 +19,10 @@ class RetrievalProfileResult:
     excerpt: str
     score: float
     document_kind: str
+    hash: str
+
+    def __hash__(self):
+        return hash(self.hash)
 
 
 RequirementCategory = Literal[
@@ -56,9 +60,12 @@ class JobEvidence:
     requirements: list[RequirementRetrieval]
 
 
-def retrieve_profile_results(index: VectorStoreIndex, query: str) -> list[RetrievalProfileResult]:
+def retrieve_profile_results(
+        index: VectorStoreIndex,
+        query: str,
+        similarity_top_k: int = 4) -> list[RetrievalProfileResult]:
     """Retrieve relevant documents from the index based on the query."""
-    retriever = index.as_retriever(similarity_top_k=4)
+    retriever = index.as_retriever(similarity_top_k=similarity_top_k)
     results = retriever.retrieve(query)
 
     retrieval_results = [
@@ -68,6 +75,7 @@ def retrieve_profile_results(index: VectorStoreIndex, query: str) -> list[Retrie
             excerpt=node.node.get_content(),
             score=node.score or 0.0,
             document_kind=node.node.metadata.get("kind", ""),
+            hash=node.node_id,
         )
         for node in results
     ]
