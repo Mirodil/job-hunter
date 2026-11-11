@@ -22,10 +22,12 @@ profile_app = typer.Typer(help="Load local resume and profile documents.")
 jobs_app = typer.Typer(help="Load and inspect saved job descriptions.")
 baseline_app = typer.Typer(help="Run the direct llama.cpp comparison baseline.")
 langchain_app = typer.Typer(help="Run the LangChain implementation and experiments.")
+llamaindex_app = typer.Typer(help="Run LlamaIndex retrieval experiments.")
 app.add_typer(profile_app, name="profile")
 app.add_typer(jobs_app, name="jobs")
 app.add_typer(baseline_app, name="baseline")
 app.add_typer(langchain_app, name="langchain")
+app.add_typer(llamaindex_app, name="llamaindex")
 console = Console()
 
 
@@ -220,6 +222,216 @@ def langchain_agent(
         console.print("[red]LangChain agent returned no messages.[/red]")
         raise typer.Exit(code=1)
     console.print(messages[-1].content)
+
+
+@llamaindex_app.command("index")
+def llamaindex_index() -> None:
+    """Build and persist the candidate experience index."""
+    from frameworks.llamaindex.index import (
+        create_embedding,
+        create_profile_document,
+        create_sentence_splitter,
+        create_vector_store_index,
+    )
+
+    settings = get_settings()
+    documents = load_profile_documents(settings.data_dir).documents
+    if not documents:
+        console.print("[red]No candidate documents were loaded.[/red]")
+        raise typer.Exit(code=1)
+
+    try:
+        llamaindex_documents = create_profile_document(documents)
+        nodes = create_sentence_splitter(llamaindex_documents)
+        embed_model = create_embedding(settings)
+        create_vector_store_index(
+            settings,
+            nodes,
+            embed_model=embed_model,
+        )
+    except Exception as error:
+        console.print(f"[red]LlamaIndex indexing failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    index_dir = settings.index_dir / "candidate"
+    console.print(
+        f"Indexed {len(documents)} document(s) into {len(nodes)} node(s). Index: {index_dir}"
+    )
+
+
+@llamaindex_app.command("query")
+def llamaindex_query(
+    requirement: Annotated[
+        str,
+        typer.Argument(help="Candidate experience requirement to search for."),
+    ],
+) -> None:
+    """Retrieve candidate evidence relevant to a requirement."""
+    from llama_index.core import StorageContext, VectorStoreIndex, load_index_from_storage
+
+    from frameworks.llamaindex.index import create_embedding
+    from frameworks.llamaindex.retrieval import retrieve_profile_results
+
+    settings = get_settings()
+    index_dir = settings.index_dir / "candidate"
+
+    if not index_dir.exists():
+        console.print("[red]Candidate index does not exist. Build it first.[/red]")
+        raise typer.Exit(code=1)
+
+    try:
+        embed_model = create_embedding(settings)
+        storage_context = StorageContext.from_defaults(persist_dir=str(index_dir))
+        index = load_index_from_storage(
+            storage_context,
+            embed_model=embed_model,
+        )
+        if not isinstance(index, VectorStoreIndex):
+            raise TypeError("persisted candidate index is not a VectorStoreIndex")
+        results = retrieve_profile_results(index, requirement)
+    except Exception as error:
+        console.print(f"[red]LlamaIndex query failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    table = Table(title=f"Candidate evidence: {requirement}")
+    table.add_column("Score")
+    table.add_column("Kind")
+    table.add_column("Source")
+    table.add_column("Excerpt")
+
+    for result in results:
+        table.add_row(
+            f"{result.score:.3f}",
+            result.document_kind,
+            result.source,
+            result.excerpt,
+        )
+
+    console.print(table)
+
+
+@llamaindex_app.command("ask")
+def llamaindex_ask(
+    question: Annotated[
+        str,
+        typer.Argument(help="Question about candidate experience."),
+    ],
+) -> None:
+    """Ask the query-engine RAG experiment about candidate experience."""
+    from llama_index.core import StorageContext, VectorStoreIndex, load_index_from_storage
+
+    from frameworks.llamaindex.index import create_embedding
+    from frameworks.llamaindex.runner import create_llm
+
+    settings = get_settings()
+    index_dir = settings.index_dir / "candidate"
+    if not index_dir.exists():
+        console.print("[red]Candidate index does not exist. Build it first.[/red]")
+        raise typer.Exit(code=1)
+
+    try:
+        embed_model = create_embedding(settings)
+        storage_context = StorageContext.from_defaults(persist_dir=str(index_dir))
+        index = load_index_from_storage(
+            storage_context,
+            embed_model=embed_model,
+        )
+        if not isinstance(index, VectorStoreIndex):
+            raise TypeError("persisted candidate index is not a VectorStoreIndex")
+        query_engine = index.as_query_engine(
+            llm=create_llm(settings),
+            similarity_top_k=4,
+        )
+        response = query_engine.query(question)
+    except Exception as error:
+        console.print(f"[red]LlamaIndex query engine failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(str(response))
+
+    sources = Table(title="Retrieved sources")
+    sources.add_column("Score")
+    sources.add_column("Kind")
+    sources.add_column("Source")
+    sources.add_column("Excerpt")
+    for source in response.source_nodes:
+        score = "" if source.score is None else f"{source.score:.3f}"
+        sources.add_row(
+            score,
+            str(source.node.metadata.get("kind", "")),
+            str(source.node.metadata.get("source", "")),
+            source.node.get_content(),
+        )
+    console.print(sources)
+
+
+@llamaindex_app.command("run")
+def llamaindex_run(
+    limit: Annotated[
+        int | None,
+        typer.Option(min=1, help="Process only the first N jobs."),
+    ] = None,
+) -> None:
+    """Run the deterministic LlamaIndex workflow over saved jobs."""
+    from frameworks.llamaindex.batch import run_llamaindex_batch
+
+    try:
+        summary = run_llamaindex_batch(
+            get_settings(),
+            limit=limit,
+            progress=lambda message: console.print(message),
+        )
+    except Exception as error:
+        console.print(f"[red]LlamaIndex run failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(
+        f"Completed {summary.completed_jobs} job(s); "
+        f"{summary.failed_jobs} failed. Results: {summary.run_dir}"
+    )
+    if summary.failed_jobs:
+        raise typer.Exit(code=1)
+
+
+@llamaindex_app.command("agent")
+def llamaindex_agent(
+    question: Annotated[
+        str | None,
+        typer.Argument(help="Question about locally saved jobs."),
+    ] = None,
+) -> None:
+    """Ask the experimental LlamaIndex tool-using agent about saved jobs."""
+    import asyncio
+
+    from frameworks.llamaindex.agent import create_function_agent
+    from frameworks.llamaindex.retrieval import load_index_and_embedding
+    from frameworks.llamaindex.runner import create_llm
+
+    settings = get_settings()
+    prompt = question or typer.prompt("Question")
+    llm = create_llm(settings)
+    index, _ = load_index_and_embedding(settings)
+
+    agent = create_function_agent(
+        llm=llm,
+        index=index,
+        similarity_top_k=4,
+    )
+
+    async def run_agent():
+        return await agent.run(user_msg=prompt)
+
+    try:
+        result = asyncio.run(run_agent())
+    except Exception as error:
+        console.print(f"[red]LlamaIndex agent failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    content = result.response.content
+    if not content:
+        console.print("[red]LlamaIndex agent returned no response.[/red]")
+        raise typer.Exit(code=1)
+    console.print(content)
 
 
 if __name__ == "__main__":

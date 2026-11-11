@@ -1,5 +1,6 @@
 """Direct llama.cpp baseline for the shared extraction and matching tasks."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -7,7 +8,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import httpx
-import re
 from pydantic import BaseModel
 
 from core.config import Settings

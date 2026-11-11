@@ -29,11 +29,12 @@ class Settings(BaseSettings):
     llm_timeout_seconds: float = Field(default=120, gt=0)
     llm_max_retries: int = Field(default=2, ge=0)
     embedding_model: str = Field(
-        default="ggml-org/bge-small-en-v1.5-Q8_0-GGUF:Q8_0",
+        default="Qwen/Qwen3-Embedding-0.6B",
         min_length=1,
     )
     data_dir: Path = Path("data")
     results_dir: Path = Path("evaluation/results")
+    index_dir: Path = Path("storage/indexes/llamaindex")
 
     @cached_property
     def server_base_url(self) -> str:

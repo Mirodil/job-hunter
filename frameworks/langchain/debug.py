@@ -1,4 +1,3 @@
-
 # ## 2. Test candidate extraction
 # from core.config import get_settings
 # from frameworks.langchain.runner import create_chat_model, extract_candidate
@@ -34,10 +33,10 @@
 # # 5. Test Implement matching
 # from core.config import get_settings
 # from frameworks.langchain.runner import (
-#     create_chat_model, 
+#     create_chat_model,
 #     extract_candidate,
 #     extract_job_analysis,
-#     extract_matching,    
+#     extract_matching,
 # )
 # from tools.job_search import load_job_documents
 # from tools.profile import load_profile_documents
@@ -50,8 +49,8 @@
 
 # print("Extracting candidate...")
 # candidate, _ = extract_candidate(
-#     llm, 
-#     documents, 
+#     llm,
+#     documents,
 #     max_retries=settings.llm_max_retries,
 # )
 
@@ -69,7 +68,7 @@
 # # 5. Test Implement matching
 # from core.config import get_settings
 # from frameworks.langchain.runner import (
-#     create_chat_model, 
+#     create_chat_model,
 #     extract_candidate,
 #     run_job,
 # )
@@ -84,8 +83,8 @@
 
 # print("Extracting candidate...")
 # candidate, _ = extract_candidate(
-#     llm, 
-#     documents, 
+#     llm,
+#     documents,
 #     max_retries=settings.llm_max_retries,
 # )
 
