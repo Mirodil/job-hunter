@@ -1,5 +1,6 @@
 """Command-line entry point for the local AI job hunter."""
 
+from pathlib import Path
 from typing import Annotated
 
 import typer
@@ -23,11 +24,13 @@ jobs_app = typer.Typer(help="Load and inspect saved job descriptions.")
 baseline_app = typer.Typer(help="Run the direct llama.cpp comparison baseline.")
 langchain_app = typer.Typer(help="Run the LangChain implementation and experiments.")
 llamaindex_app = typer.Typer(help="Run LlamaIndex retrieval experiments.")
+crewai_app = typer.Typer(help="Run the CrewAI multi-agent implementation.")
 app.add_typer(profile_app, name="profile")
 app.add_typer(jobs_app, name="jobs")
 app.add_typer(baseline_app, name="baseline")
 app.add_typer(langchain_app, name="langchain")
 app.add_typer(llamaindex_app, name="llamaindex")
+app.add_typer(crewai_app, name="crewai")
 console = Console()
 
 
@@ -432,6 +435,61 @@ def llamaindex_agent(
         console.print("[red]LlamaIndex agent returned no response.[/red]")
         raise typer.Exit(code=1)
     console.print(content)
+
+
+@crewai_app.command("create-candidate")
+def crewai_create_candidate() -> None:
+    """Create a new candidate profile using CrewAI."""
+    from frameworks.crewai.runner import create_candidate_profile
+    settings = get_settings()
+    _, candidate_file = create_candidate_profile(settings)
+    console.print(f"Candidate profile saved to: {candidate_file}")
+
+@crewai_app.command("run")
+def crewai_run(
+    candidate_path: Annotated[
+        Path,
+        typer.Option(
+            "--candidate",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            resolve_path=True,
+            help="Path to a validated CandidateProfile JSON file.",
+        ),
+    ],
+    limit: Annotated[
+        int | None,
+        typer.Option(min=1, help="Process only the first N jobs."),
+    ] = None,
+    allow_delegation: Annotated[
+        bool,
+        typer.Option(help="Allow CrewAI agents to delegate work."),
+    ] = False,
+) -> None:
+    """Run the sequential CrewAI workflow over saved jobs."""
+    from frameworks.crewai.batch import load_candidate_profile, run_crewai_batch
+
+    try:
+        candidate = load_candidate_profile(candidate_path)
+        summary = run_crewai_batch(
+            get_settings(),
+            candidate,
+            limit=limit,
+            allow_delegation=allow_delegation,
+            progress=lambda message: console.print(message),
+        )
+    except Exception as error:
+        console.print(f"[red]CrewAI run failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(
+        f"Completed {summary.completed_jobs} job(s); "
+        f"{summary.failed_jobs} failed. Results: {summary.run_dir}"
+    )
+    if summary.failed_jobs:
+        raise typer.Exit(code=1)
 
 
 if __name__ == "__main__":
