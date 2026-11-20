@@ -25,12 +25,14 @@ baseline_app = typer.Typer(help="Run the direct llama.cpp comparison baseline.")
 langchain_app = typer.Typer(help="Run the LangChain implementation and experiments.")
 llamaindex_app = typer.Typer(help="Run LlamaIndex retrieval experiments.")
 crewai_app = typer.Typer(help="Run the CrewAI multi-agent implementation.")
+langgraph_app = typer.Typer(help="Run the interactive LangGraph workflow.")
 app.add_typer(profile_app, name="profile")
 app.add_typer(jobs_app, name="jobs")
 app.add_typer(baseline_app, name="baseline")
 app.add_typer(langchain_app, name="langchain")
 app.add_typer(llamaindex_app, name="llamaindex")
 app.add_typer(crewai_app, name="crewai")
+app.add_typer(langgraph_app, name="langgraph")
 console = Console()
 
 
@@ -490,6 +492,115 @@ def crewai_run(
     )
     if summary.failed_jobs:
         raise typer.Exit(code=1)
+
+
+@langgraph_app.command("run")
+def langgraph_run(
+    candidate_path: Annotated[
+        Path,
+        typer.Option(
+            "--candidate",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            resolve_path=True,
+            help="Path to a validated CandidateProfile JSON file.",
+        ),
+    ],
+    job_number: Annotated[
+        int,
+        typer.Option(
+            "--job",
+            min=1,
+            help="One-based position of the saved job to process.",
+        ),
+    ] = 1,
+) -> None:
+    """Run one job through LangGraph with interactive human review."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from core.models.candidate import CandidateProfile
+    from frameworks.langgraph.graph import build_graph
+    from frameworks.langgraph.model import create_chat_model
+    from frameworks.langgraph.models import HumanReview
+    from frameworks.langgraph.runner import resume_job, start_job
+    from frameworks.langgraph.state import GraphContext
+
+    settings = get_settings()
+
+    try:
+        candidate = CandidateProfile.model_validate_json(
+            candidate_path.read_text(encoding="utf-8")
+        )
+        jobs = load_job_documents(settings.data_dir / "jobs").jobs
+        if not jobs:
+            raise ValueError("no saved jobs were loaded")
+        if job_number > len(jobs):
+            raise ValueError(
+                f"job {job_number} does not exist; choose 1 through {len(jobs)}"
+            )
+
+        job = jobs[job_number - 1]
+        llm = create_chat_model(settings)
+        context = GraphContext(llm=llm, max_retries=settings.llm_max_retries)
+        graph = build_graph(max_attempts=settings.llm_max_retries + 1)
+        thread_id = str(uuid4())
+
+        console.print(
+            f"Running job {job_number}: [bold]{job.title_hint}[/bold] "
+            f"([dim]{job.source}[/dim])"
+        )
+        state = start_job(graph, context, candidate, job, thread_id)
+
+        while "__interrupt__" in state:
+            interrupt_value = state["__interrupt__"][0].value
+            console.print("\n[bold]Human review required[/bold]")
+            console.print(interrupt_value)
+
+            while True:
+                choice = typer.prompt(
+                    "Decision [approve/revise/skip]"
+                ).strip().lower()
+                if choice in {"approve", "revise", "skip"}:
+                    break
+                console.print("[yellow]Choose approve, revise, or skip.[/yellow]")
+
+            notes = ""
+            if choice == "revise":
+                notes = typer.prompt("What should be reconsidered?").strip()
+                if not notes:
+                    console.print("[yellow]Revision notes are required.[/yellow]")
+                    continue
+
+            decision = {
+                "approve": "approve",
+                "revise": "needs_more_info",
+                "skip": "reject",
+            }[choice]
+            review = HumanReview(decision=decision, notes=notes)
+            state = resume_job(graph, context, thread_id, review)
+
+        run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
+        output = settings.results_dir / "langgraph" / run_id / "final_state.json"
+        serializable_state = {
+            key: (
+                value.model_dump(mode="json")
+                if hasattr(value, "model_dump")
+                else value
+            )
+            for key, value in state.items()
+        }
+        write_json_artifact(output, serializable_state)
+
+        console.print("\n[green]LangGraph run completed.[/green]")
+        if "result" in state:
+            console.print_json(data=serializable_state["result"])
+        console.print(f"Final state: {output}")
+    except Exception as error:
+        console.print(f"[red]LangGraph run failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
 
 
 if __name__ == "__main__":
