@@ -93,7 +93,10 @@ Later iterations can add:
 - Recruiter messages
 - Interview preparation
 
-Actual job submission remains manual.
+The application workflow may automate discovery, analysis, and form filling.
+Authentication, CAPTCHA handling, unknown questions, and the final submit action
+remain human-controlled. Every application must pause for explicit approval
+immediately before submission.
 
 ---
 
@@ -104,6 +107,7 @@ job-hunter/
 │
 ├── core/
 │   ├── models/
+│   │   ├── application.py
 │   │   ├── candidate.py
 │   │   ├── job.py
 │   │   └── match.py
@@ -116,11 +120,14 @@ job-hunter/
 │   └── config.py
 │
 ├── tools/
+│   ├── applications/
+│   ├── browser/
 │   ├── job_search.py
 │   ├── web_search.py
 │   └── profile.py
 │
 ├── storage/
+│   ├── applications.py
 │   ├── jobs.py
 │   └── database.py
 │
@@ -646,16 +653,24 @@ Top Opportunities
 
 ## Tasks
 
-- [ ] Implement job search tool
+- [ ] Integrate the official `chrome-devtools` CLI from `chrome-devtools-mcp`
+- [ ] Start a visible Chrome session with a persistent, dedicated user profile
+- [ ] Pause while the user logs in to LinkedIn
+- [ ] Navigate to a configured LinkedIn job search
+- [ ] Enumerate job cards and open each job description
+- [ ] Extract job ID, title, company, location, salary, URL, and full description
 - [ ] Normalize job information
-- [ ] Remove duplicates
+- [ ] Remove duplicates by LinkedIn job ID or canonical URL
 - [ ] Save interesting jobs
 - [ ] Analyze jobs
 - [ ] Calculate matches
 - [ ] Rank opportunities
 - [ ] Filter poor matches
 
-Use simple persistence such as SQLite if needed.
+Use a local `.xlsx` workbook as the application ledger and resume checkpoint.
+Keep browser details behind a typed adapter so snapshots, navigation, clicks,
+form filling, file uploads, retries, and CLI errors remain isolated from domain
+and framework code.
 
 ---
 
@@ -705,7 +720,7 @@ Strongest recurring matches
 
 ---
 
-# 14. Phase 10: Application Assistant
+# 14. Phase 10: Browser Application Assistant
 
 For jobs classified as `APPLY`:
 
@@ -716,11 +731,19 @@ Retrieve Relevant Experience
  ↓
 Resume Suggestions
  ↓
-Recruiter Message
+Open Application
  ↓
-Interview Topics
+Fill Known Fields
  ↓
-Human Review
+Attach Resume
+ ↓
+Resolve Unknown Questions
+ ↓
+Final Submit Approval
+ ↓
+Submit and Verify
+ ↓
+Record Result
 ```
 
 ## Tasks
@@ -731,12 +754,68 @@ Human Review
 - [ ] Generate recruiter message
 - [ ] Generate interview preparation topics
 - [ ] Generate questions to research before interview
+- [ ] Add private application-profile data for contact and work-authorization answers
+- [ ] Add a deterministic LinkedIn Easy Apply handler
+- [ ] Add a best-effort generic handler for external applicant-tracking sites
+- [ ] Fill only fields backed by explicit application-profile values
+- [ ] Upload the configured resume when requested
+- [ ] Pause for unknown or sensitive questions instead of inferring answers
+- [ ] Pause for login, CAPTCHA, unsupported widgets, or ambiguous actions
+- [ ] Require explicit human approval immediately before every final submit
+- [ ] Verify a submission confirmation before marking an application submitted
+- [ ] Continue to the next LinkedIn job after submit, decline, skip, or recoverable failure
+- [ ] Persist one row per visited job in an `.xlsx` workbook
 
-The assistant must not invent experience.
+The assistant must not invent experience or application answers. If candidate
+data does not contain evidence supporting a requirement, classify it as a gap.
+If an application question has no approved answer, ask the user and optionally
+save the answer for reuse.
 
-If the candidate data does not contain evidence supporting a requirement, classify it as a gap.
+Arbitrary external sites are best-effort because their DOM structure,
+authentication, CAPTCHAs, and question sets vary. Unsupported flows must pause
+or be recorded and skipped; they must never bypass the final approval gate.
 
-Actual job submission remains manual.
+## Application State
+
+```text
+DISCOVERED
+    ↓
+ANALYZED
+    ↓
+SKIPPED or PREPARING
+               ↓
+          NEEDS_INPUT
+               ↓
+        READY_TO_SUBMIT
+          ↙          ↘
+     DECLINED      SUBMITTED
+                       ↓
+                    VERIFIED
+```
+
+The durable record must include:
+
+```text
+Job ID
+Title
+Company
+Salary
+Location
+Canonical URL
+Discovery date
+Requirements
+Match score
+Recommendation
+Application status
+Submission date
+Resume path
+Notes / error
+```
+
+Use the existing evidence-grounded analysis and LangGraph human-interrupt
+patterns. Re-enable grounding validation before a recommendation can trigger
+application preparation. Only `APPLY` recommendations, currently score 75 or
+higher, may proceed automatically to form preparation.
 
 ---
 
@@ -761,7 +840,7 @@ Domain Models + Sample Jobs
            ↓
    Skill Gap Analysis
            ↓
- Application Assistant
+ Browser Application Assistant
 ```
 
 ---
@@ -785,6 +864,9 @@ Avoid:
 - Large evaluation infrastructure
 
 Use what already exists.
+
+An atomic `.xlsx` application ledger is permitted because it is a concrete
+requirement for deduplication, reporting, and resumable application state.
 
 The interesting code should be:
 
@@ -817,6 +899,13 @@ not infrastructure.
 - [ ] Real jobs can be discovered and ranked
 - [ ] Skill-gap analysis works
 - [ ] High-value jobs produce application preparation material
+- [ ] A visible Chrome session can pause for manual LinkedIn login
+- [ ] LinkedIn search results can be visited, normalized, analyzed, and deduplicated
+- [ ] `APPLY` jobs can have known form fields filled and a resume attached
+- [ ] Unknown questions, CAPTCHA, and unsupported controls pause safely
+- [ ] Every final submission requires explicit human approval
+- [ ] Confirmed submissions and skipped/failed jobs are recorded in `.xlsx`
+- [ ] Interrupted runs resume without submitting the same job twice
 
 ---
 
