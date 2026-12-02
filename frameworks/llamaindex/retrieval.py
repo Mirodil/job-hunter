@@ -61,9 +61,8 @@ class JobEvidence:
 
 
 def retrieve_profile_results(
-        index: VectorStoreIndex,
-        query: str,
-        similarity_top_k: int = 4) -> list[RetrievalProfileResult]:
+    index: VectorStoreIndex, query: str, similarity_top_k: int = 4
+) -> list[RetrievalProfileResult]:
     """Retrieve relevant documents from the index based on the query."""
     retriever = index.as_retriever(similarity_top_k=similarity_top_k)
     results = retriever.retrieve(query)

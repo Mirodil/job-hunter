@@ -1,12 +1,14 @@
 """LangGraph model module."""
 
 from typing import Literal
+
 from pydantic import Field, model_validator
-from core.models.common import DomainModel
-from core.models.match import SupportedClaim
+
 from core.models.candidate import CandidateProfile
+from core.models.common import DomainModel
 from core.models.job import JobAnalysis
-from core.models.match import Recommendation
+from core.models.match import Recommendation, SupportedClaim
+
 
 class MatchAssessment(DomainModel):
     job_id: str
@@ -21,14 +23,15 @@ class MatchAssessment(DomainModel):
         if len(self.matching_skills) != len(set(self.matching_skills)):
             raise ValueError("Every analyzed matching skill must appear exactly once.")
         if len(self.missing_skills) != len(set(self.missing_skills)):
-                    raise ValueError("Every analyzed missing skill must appear exactly once.")
+            raise ValueError("Every analyzed missing skill must appear exactly once.")
 
         return self
-        
+
 
 class HumanReview(DomainModel):
     decision: Literal["approve", "reject", "needs_more_info"]
     notes: str = ""
+
 
 class RecommendationDecision(DomainModel):
     score: int = Field(ge=0, le=100)
@@ -45,14 +48,11 @@ def validate_assessment(
     candidate: CandidateProfile,
     analysis: JobAnalysis,
 ) -> None:
-    
+
     if assessment.job_id != analysis.job_id:
         raise ValueError("Job ID in assessment does not match job ID in analysis")
 
-    expected = {
-        _key(skill)
-        for skill in (*analysis.required_skills, *analysis.preferred_skills)
-    }
+    expected = {_key(skill) for skill in (*analysis.required_skills, *analysis.preferred_skills)}
 
     matching_list = [_key(skill) for skill in assessment.matching_skills]
     missing_list = [_key(skill) for skill in assessment.missing_skills]
@@ -90,17 +90,13 @@ def validate_assessment(
         raise ValueError("SupportedClaim entries must exactly match matching_skills")
 
     # Build valid candidate evidence references
-    valid_evidence = {
-        (evidence.source, _key(evidence.excerpt))
-        for evidence in candidate.evidence
-    }
+    valid_evidence = {(evidence.source, _key(evidence.excerpt)) for evidence in candidate.evidence}
 
     for experience in candidate.experience:
         sources = {evidence.source for evidence in experience.evidence}
 
         valid_evidence.update(
-            (evidence.source, _key(evidence.excerpt))
-            for evidence in experience.evidence
+            (evidence.source, _key(evidence.excerpt)) for evidence in experience.evidence
         )
 
         # Responsibilities and achievements are also candidate-profile facts.
@@ -118,6 +114,5 @@ def validate_assessment(
             reference = (evidence.source, _key(evidence.excerpt))
             if reference not in valid_evidence:
                 raise ValueError(
-                    f"Evidence for {claim.claim!r} does not exist "
-                    "in the candidate profile"
+                    f"Evidence for {claim.claim!r} does not exist in the candidate profile"
                 )

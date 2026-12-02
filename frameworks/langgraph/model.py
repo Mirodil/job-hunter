@@ -1,7 +1,7 @@
 """Defines the models used in the job graph framework."""
 
 from langchain_openai import ChatOpenAI
-from core.config import Settings
+
 from core.config import Settings
 
 

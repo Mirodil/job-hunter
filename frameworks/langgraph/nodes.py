@@ -1,18 +1,22 @@
 """Defines the nodes used in the job graph framework."""
+
 from typing import Literal
-from langgraph.runtime import Runtime
+
 from langchain_core.prompts import ChatPromptTemplate
+from langgraph.runtime import Runtime
+from langgraph.types import interrupt
+
 from core.models.job import JobAnalysis
 from core.models.match import MatchResult
-from core.prompts.job_analysis import SYSTEM_PROMPT as JOB_ANALYSIS_SYSTEM_PROMPT, job_analysis_prompt
-from core.prompts.matching import matching_prompt
+from core.prompts.job_analysis import SYSTEM_PROMPT as JOB_ANALYSIS_SYSTEM_PROMPT
+from core.prompts.job_analysis import job_analysis_prompt
 from evaluation.baseline import validate_job_grounding, validate_match_grounding
-from frameworks.langgraph.state import (
-    GraphContext,
-    JobGraphState
+from frameworks.langgraph.models import (
+    HumanReview,
+    MatchAssessment,
+    RecommendationDecision,
 )
-from frameworks.langgraph.models import MatchAssessment, validate_assessment, HumanReview, RecommendationDecision
-from langgraph.types import interrupt
+from frameworks.langgraph.state import GraphContext, JobGraphState
 
 
 def analyze_job(
@@ -23,10 +27,12 @@ def analyze_job(
     llm = runtime.context.llm
     job = state["job"]
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", JOB_ANALYSIS_SYSTEM_PROMPT),
-        ("user", "{job_data}"),
-    ])
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", JOB_ANALYSIS_SYSTEM_PROMPT),
+            ("user", "{job_data}"),
+        ]
+    )
     structured_llm = llm.with_structured_output(
         JobAnalysis,
         method="json_schema",
@@ -38,13 +44,10 @@ def analyze_job(
     last_error: Exception | None = None
     correction: str | None = None
 
-    for _ in range(runtime.context.max_retries+1):
-        result = chain.invoke({
-            "job_data": job_analysis_prompt(job, correction)
-        })
+    for _ in range(runtime.context.max_retries + 1):
+        result = chain.invoke({"job_data": job_analysis_prompt(job, correction)})
 
         try:
-
             if result["parsing_error"]:
                 raise ValueError(str(result["parsing_error"]))
 
@@ -53,7 +56,7 @@ def analyze_job(
                 raise TypeError("Analysis is not of type JobAnalysis")
 
             validate_job_grounding(analysis, job)
-            
+
             return {"analysis": analysis}
         except (ValueError, TypeError) as error:
             last_error = error
@@ -95,10 +98,12 @@ def assess_match(
     - Use the job ID unchanged.
     """
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", system_prompt),
-        ("user", "{matching_data}"),
-    ])
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", system_prompt),
+            ("user", "{matching_data}"),
+        ]
+    )
     structured_llm = llm.with_structured_output(
         MatchAssessment,
         method="json_schema",
@@ -110,7 +115,7 @@ def assess_match(
     last_error: Exception | None = None
     correction: str | None = None
 
-    for _ in range(runtime.context.max_retries+1):
+    for _ in range(runtime.context.max_retries + 1):
         retry = (
             f"\nCorrect this validation problem from the prior attempt:\n{correction}"
             if correction
@@ -146,18 +151,16 @@ Strict rules:
 {retry}
 """
 
-        result = chain.invoke({
-            "matching_data": matching_data_prompt
-        })
+        result = chain.invoke({"matching_data": matching_data_prompt})
 
         try:
             if result["parsing_error"]:
                 raise ValueError(f"Parsing error: {result['parsing_error']}")
-            
+
             assessment = result["parsed"]
             if not isinstance(assessment, MatchAssessment):
-                    raise TypeError("Assessment is not of type MatchAssessment")
-            
+                raise TypeError("Assessment is not of type MatchAssessment")
+
             # validate_assessment(assessment, candidate, analysis)
 
             return {"assessment": assessment}
@@ -169,7 +172,9 @@ Strict rules:
                 "allowed_skills. Do not copy the candidate's complete skills list."
             )
 
-    raise RuntimeError(f"Failed after {runtime.context.max_retries+1} attempts. Last error: {last_error}")
+    raise RuntimeError(
+        f"Failed after {runtime.context.max_retries + 1} attempts. Last error: {last_error}"
+    )
 
 
 def recommend(
@@ -182,7 +187,7 @@ def recommend(
     analysis = state["analysis"]
     assessment = state["assessment"]
 
-    system_prompt = f"""
+    system_prompt = """
     Review the Analysis and Assessment supplied in context.
     
     Rules:
@@ -198,10 +203,12 @@ def recommend(
     - Return only the requested structured output.
     """
 
-    prompt = ChatPromptTemplate.from_messages([
-        ("system", system_prompt),
-        ("user", "{recommendation_data}"),
-    ])
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", system_prompt),
+            ("user", "{recommendation_data}"),
+        ]
+    )
     structured_llm = llm.with_structured_output(
         RecommendationDecision,
         method="json_schema",
@@ -212,7 +219,7 @@ def recommend(
 
     last_error: Exception | None = None
     correction: str | None = None
-    for _ in range(runtime.context.max_retries+1):
+    for _ in range(runtime.context.max_retries + 1):
         retry = (
             f"\nCorrect this validation problem from the prior attempt:\n{correction}"
             if correction
@@ -229,14 +236,12 @@ def recommend(
             </assessment>
 
             {retry}
-            """ 
-        result = chain.invoke({
-            "recommendation_data":  recommendation_data_prompt
-        })
+            """
+        result = chain.invoke({"recommendation_data": recommendation_data_prompt})
         try:
             if result["parsing_error"]:
                 raise ValueError(f"Parsing error: {result['parsing_error']}")
-            
+
             decision = result["parsed"]
             if not isinstance(decision, RecommendationDecision):
                 raise TypeError("Result is not of type RecommendationDecision")
@@ -252,7 +257,7 @@ def recommend(
                 reason=decision.reason,
                 recommendation=decision.recommendation,
             )
-            
+
             # validate_match_grounding(match_result, state["candidate"], analysis)
 
             return {"result": match_result}
@@ -261,7 +266,7 @@ def recommend(
             correction = str(error)
             continue
 
-    raise RuntimeError(f"Failed after {runtime.context.max_retries+1} attempts") from last_error
+    raise RuntimeError(f"Failed after {runtime.context.max_retries + 1} attempts") from last_error
 
 
 def human_review(state: JobGraphState) -> dict[str, object]:
@@ -273,10 +278,10 @@ def human_review(state: JobGraphState) -> dict[str, object]:
             "job_id": result.job_id,
             "score": result.score,
             "recommendation": result.recommendation,
-            "reason": result.reason
+            "reason": result.reason,
         },
         response_schema=HumanReview,
-    ) 
+    )
 
     return {"human_review": decision}
 
@@ -296,7 +301,9 @@ def revise_recommendation(
     decision = state["human_review"].decision
 
     if decision != "needs_more_info" or not human_review_notes.strip():
-        raise ValueError("Human review indicates more information is needed, but no notes were provided.")
+        raise ValueError(
+            "Human review indicates more information is needed, but no notes were provided."
+        )
 
     system_prompt = (
         "Revised match result based on notes, analysis, and assessment.\n"
@@ -318,15 +325,12 @@ def revise_recommendation(
 
     structured_llm = llm.with_structured_output(
         MatchResult,
-        method="json_schema", 
-        include_raw=True, 
+        method="json_schema",
+        include_raw=True,
         strict=True,
     )
 
-    messages = ChatPromptTemplate.from_messages([
-        ("system", system_prompt),
-        ("user", user_prompt)
-    ])
+    messages = ChatPromptTemplate.from_messages([("system", system_prompt), ("user", user_prompt)])
 
     chain = messages | structured_llm
 
@@ -341,30 +345,26 @@ def revise_recommendation(
 
     if result["parsing_error"]:
         raise ValueError(f"Parsing error: {result['parsing_error']}")
-    
+
     revised_result = result["parsed"]
     if not isinstance(revised_result, MatchResult):
         raise TypeError("Result is not of type MatchResult")
 
     validate_match_grounding(revised_result, state["candidate"], analysis)
-    
+
     return {
         "result": revised_result,
         "revision_notes": human_review_notes,
     }
 
 
-def route_after_recommendation(
-    state: JobGraphState
-) -> Literal["review", "finish"]:
+def route_after_recommendation(state: JobGraphState) -> Literal["review", "finish"]:
     """Determine the next step after a recommendation."""
     result = state["result"]
     return "finish" if result.score < 50 else "review"
 
 
-def route_after_human_review(
-    state: JobGraphState
-) -> Literal["revise", "finish"]:
+def route_after_human_review(state: JobGraphState) -> Literal["revise", "finish"]:
     """Determine the next step after a human review."""
     decision = state["human_review"].decision
     return "revise" if decision == "needs_more_info" else "finish"

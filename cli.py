@@ -26,6 +26,7 @@ langchain_app = typer.Typer(help="Run the LangChain implementation and experimen
 llamaindex_app = typer.Typer(help="Run LlamaIndex retrieval experiments.")
 crewai_app = typer.Typer(help="Run the CrewAI multi-agent implementation.")
 langgraph_app = typer.Typer(help="Run the interactive LangGraph workflow.")
+strands_app = typer.Typer(help="Run Strands Agents experiments.")
 app.add_typer(profile_app, name="profile")
 app.add_typer(jobs_app, name="jobs")
 app.add_typer(baseline_app, name="baseline")
@@ -33,6 +34,7 @@ app.add_typer(langchain_app, name="langchain")
 app.add_typer(llamaindex_app, name="llamaindex")
 app.add_typer(crewai_app, name="crewai")
 app.add_typer(langgraph_app, name="langgraph")
+app.add_typer(strands_app, name="strands")
 console = Console()
 
 
@@ -443,9 +445,11 @@ def llamaindex_agent(
 def crewai_create_candidate() -> None:
     """Create a new candidate profile using CrewAI."""
     from frameworks.crewai.runner import create_candidate_profile
+
     settings = get_settings()
     _, candidate_file = create_candidate_profile(settings)
     console.print(f"Candidate profile saved to: {candidate_file}")
+
 
 @crewai_app.command("run")
 def crewai_run(
@@ -494,6 +498,149 @@ def crewai_run(
         raise typer.Exit(code=1)
 
 
+@strands_app.command("run")
+def strands_run(
+    candidate_path: Annotated[
+        Path,
+        typer.Option(
+            "--candidate",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a validated CandidateProfile JSON file.",
+        ),
+    ],
+    limit: Annotated[
+        int | None,
+        typer.Option(min=1, help="Process only the first N jobs."),
+    ] = None,
+) -> None:
+    """Run the deterministic Strands workflow over saved jobs."""
+    from core.models.candidate import CandidateProfile
+    from frameworks.strands.batch import run_strands_batch
+
+    try:
+        candidate = CandidateProfile.model_validate_json(candidate_path.read_text(encoding="utf-8"))
+        summary = run_strands_batch(
+            get_settings(),
+            candidate,
+            limit=limit,
+            progress=lambda message: console.print(message),
+        )
+    except (OSError, ValueError) as error:
+        console.print(f"[red]Strands batch failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(
+        f"Completed {summary.completed_jobs} job(s); "
+        f"{summary.failed_jobs} failed. Results: {summary.run_dir}"
+    )
+    if summary.failed_jobs:
+        raise typer.Exit(code=1)
+
+
+@strands_app.command("agent")
+def strands_agent(
+    question: Annotated[
+        str | None,
+        typer.Argument(help="Question about a locally saved job."),
+    ] = None,
+) -> None:
+    """Ask the experimental Strands tool-using agent about saved jobs."""
+    from frameworks.strands.agent_tools import create_job_lookup_agent
+    from frameworks.strands.model import create_model
+
+    prompt = question or typer.prompt("Question")
+    agent = create_job_lookup_agent(create_model(get_settings()))
+    try:
+        result = agent(f"{prompt}\n\n/no_think")
+    except Exception as error:
+        console.print(f"[red]Strands agent failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(str(result))
+    console.print(result.metrics.get_summary())
+
+
+@strands_app.command("graph")
+def strands_graph(
+    candidate_path: Annotated[
+        Path,
+        typer.Option(
+            "--candidate",
+            exists=True,
+            file_okay=True,
+            dir_okay=False,
+            readable=True,
+            help="Path to a validated CandidateProfile JSON file.",
+        ),
+    ],
+    job_identifier: Annotated[
+        str,
+        typer.Option("--job", help="Saved-job filename, stem, or job ID."),
+    ],
+) -> None:
+    """Run the experimental three-agent Strands graph for one saved job."""
+    from core.models.candidate import CandidateProfile
+    from frameworks.strands.model import create_model
+    from frameworks.strands.multiagent import run_job_graph
+
+    settings = get_settings()
+    job = find_job(load_job_documents(settings.data_dir / "jobs"), job_identifier)
+    if job is None:
+        console.print(f"[red]No unique job matches {job_identifier!r}.[/red]")
+        raise typer.Exit(code=1)
+
+    try:
+        candidate = CandidateProfile.model_validate_json(candidate_path.read_text(encoding="utf-8"))
+        result = run_job_graph(create_model(settings), candidate, job)
+    except (OSError, TypeError, ValueError) as error:
+        console.print(f"[red]Strands graph failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(result.matching.model_dump_json(indent=2))
+    console.print(
+        {
+            "status": result.graph_result.status.value,
+            "execution_order": [node.node_id for node in result.graph_result.execution_order],
+            "usage": result.graph_result.accumulated_usage,
+        }
+    )
+
+
+@strands_app.command("session")
+def strands_session(
+    question: Annotated[
+        str | None,
+        typer.Argument(help="Question or instruction for the persistent session."),
+    ] = None,
+    session_id: Annotated[
+        str,
+        typer.Option(help="Persistent session identifier."),
+    ] = "job-review",
+) -> None:
+    """Continue a file-backed Strands job-review session."""
+    from frameworks.strands.model import create_model
+    from frameworks.strands.session import create_session_agent
+
+    settings = get_settings()
+    prompt = question or typer.prompt("Question or instruction")
+    agent = create_session_agent(
+        create_model(settings),
+        session_id=session_id,
+        session_dir=settings.results_dir / "strands" / "sessions",
+    )
+    try:
+        result = agent(f"{prompt}\n\n/no_think")
+    except Exception as error:
+        console.print(f"[red]Strands session failed:[/red] {error}")
+        raise typer.Exit(code=1) from error
+
+    console.print(str(result))
+    console.print(result.metrics.get_summary())
+
+
 @langgraph_app.command("run")
 def langgraph_run(
     candidate_path: Annotated[
@@ -531,16 +678,12 @@ def langgraph_run(
     settings = get_settings()
 
     try:
-        candidate = CandidateProfile.model_validate_json(
-            candidate_path.read_text(encoding="utf-8")
-        )
+        candidate = CandidateProfile.model_validate_json(candidate_path.read_text(encoding="utf-8"))
         jobs = load_job_documents(settings.data_dir / "jobs").jobs
         if not jobs:
             raise ValueError("no saved jobs were loaded")
         if job_number > len(jobs):
-            raise ValueError(
-                f"job {job_number} does not exist; choose 1 through {len(jobs)}"
-            )
+            raise ValueError(f"job {job_number} does not exist; choose 1 through {len(jobs)}")
 
         job = jobs[job_number - 1]
         llm = create_chat_model(settings)
@@ -549,8 +692,7 @@ def langgraph_run(
         thread_id = str(uuid4())
 
         console.print(
-            f"Running job {job_number}: [bold]{job.title_hint}[/bold] "
-            f"([dim]{job.source}[/dim])"
+            f"Running job {job_number}: [bold]{job.title_hint}[/bold] ([dim]{job.source}[/dim])"
         )
         state = start_job(graph, context, candidate, job, thread_id)
 
@@ -560,9 +702,7 @@ def langgraph_run(
             console.print(interrupt_value)
 
             while True:
-                choice = typer.prompt(
-                    "Decision [approve/revise/skip]"
-                ).strip().lower()
+                choice = typer.prompt("Decision [approve/revise/skip]").strip().lower()
                 if choice in {"approve", "revise", "skip"}:
                     break
                 console.print("[yellow]Choose approve, revise, or skip.[/yellow]")
@@ -585,11 +725,7 @@ def langgraph_run(
         run_id = datetime.now(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
         output = settings.results_dir / "langgraph" / run_id / "final_state.json"
         serializable_state = {
-            key: (
-                value.model_dump(mode="json")
-                if hasattr(value, "model_dump")
-                else value
-            )
+            key: (value.model_dump(mode="json") if hasattr(value, "model_dump") else value)
             for key, value in state.items()
         }
         write_json_artifact(output, serializable_state)

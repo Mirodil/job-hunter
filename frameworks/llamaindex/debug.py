@@ -53,11 +53,11 @@ else:
 #     print(sourse.node.get_content())
 
 # # rag with Query Transformations
-from llama_index.core.prompts import ChatPromptTemplate
 from llama_index.core.llms import MessageRole
+from llama_index.core.prompts import ChatPromptTemplate
 
 llm = create_llm(settings)
-question="What evidence demonstrates experience designing large-scale event-driven systems?"
+question = "What evidence demonstrates experience designing large-scale event-driven systems?"
 
 # Multi Query: Different Perspectives
 prompt_perspectives = ChatPromptTemplate.from_messages(

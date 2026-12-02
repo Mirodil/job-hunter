@@ -44,7 +44,7 @@ langgraph = [
     "langgraph",
 ]
 strands = [
-    "strands-agents",
+    "strands-agents>=1.63",
 ]
 
 [tool.setuptools]

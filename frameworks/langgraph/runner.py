@@ -1,10 +1,9 @@
-
+from langgraph.types import Command
 
 from core.models.candidate import CandidateProfile
 from frameworks.langgraph.models import HumanReview
 from frameworks.langgraph.state import GraphContext
 from tools.job_search import JobDocument
-from langgraph.types import Command
 
 
 def start_job(
@@ -20,7 +19,7 @@ def start_job(
             "thread_id": thread_id,
         },
     }
-    return graph.invoke(        
+    return graph.invoke(
         {
             "candidate": candidate,
             "job": job,
